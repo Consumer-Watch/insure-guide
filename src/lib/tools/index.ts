@@ -1,14 +1,36 @@
-import { createFillFieldTool } from "./form-fill";
-import { createFormSearchTool } from "./form-search";
-import { createRagLookupTool } from "./question-answering";
+import { fillFieldTool } from "./form-fill";
+import { formSearchTool } from "./form-search";
+import { ragLookupTool } from "./question-answering";
 import type { ToolRuntimeContext } from "./context";
+import type { AgentTool } from "./types";
 
-export function createAgentTools(context: ToolRuntimeContext = {}) {
-  return {
-    rag_lookup: createRagLookupTool(),
-    fillField: createFillFieldTool(context),
-    searchForm: createFormSearchTool(),
-  };
+export const agentTools = {
+  rag_lookup: ragLookupTool,
+  fillField: fillFieldTool,
+  searchForm: formSearchTool,
+} as const;
+
+export type AgentToolName = keyof typeof agentTools;
+
+export const AGENT_TOOL_NAMES = Object.freeze(
+  Object.keys(agentTools) as AgentToolName[]
+);
+
+export function isAgentToolName(value: string): value is AgentToolName {
+  return Object.hasOwn(agentTools, value);
 }
 
-export type AgentTools = ReturnType<typeof createAgentTools>;
+export async function executeAgentTool(
+  name: AgentToolName,
+  rawInput: unknown,
+  context: ToolRuntimeContext
+): Promise<unknown> {
+  const selected = agentTools[name] as AgentTool;
+  const input = selected.inputSchema.parse(rawInput);
+  return selected.execute(input, context);
+}
+
+export type AgentTools = typeof agentTools;
+
+export type { AgentTool } from "./types";
+export type { ToolRuntimeContext } from "./context";

@@ -111,7 +111,7 @@ This maximizes fill accuracy without requiring every PDF to have perfect AcroFor
 
 Escalation is automatic and logged. Claude is not called on every ingest — only when Flash output looks incomplete.
 
-Configured in `src/lib/ai/pdf-providers.ts`. These models are separate from the Groq/Gemini setup used elsewhere in the repo (e.g. live voice chat).
+Configured in `src/lib/ai/pdf-providers.ts`. These models are used only by Hono's PDF form-ingestion pipeline and are separate from the Vapi voice runtime.
 
 ### Why store fields as JSONB, not a normalized schema?
 

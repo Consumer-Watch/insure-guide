@@ -1,15 +1,31 @@
 import { z } from "zod";
 
+const optionalValue = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.string().min(1).optional()
+);
+
 const envSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
-  GROQ_API_KEY: z.string().min(1),
-  GEMINI_API_KEY: z.string().min(1).optional(),
-  GOOGLE_GENERATIVE_AI_API_KEY: z.string().min(1).optional(),
-  ANTHROPIC_API_KEY: z.string().min(1).optional(),
-  COHERE_API_KEY: z.string().min(1).optional(),
-  VAPI_ASSISTANT_ID: z.string().min(1).optional(),
+  GEMINI_API_KEY: optionalValue,
+  GOOGLE_GENERATIVE_AI_API_KEY: optionalValue,
+  ANTHROPIC_API_KEY: optionalValue,
+  COHERE_API_KEY: optionalValue,
+  VAPI_API_KEY: optionalValue,
+  VAPI_ORG_SLUG: optionalValue,
+  VAPI_DEV_ASSISTANT_ID: optionalValue,
+  VAPI_PROD_ASSISTANT_ID: optionalValue,
+  VAPI_PHONE_NUMBER_ID: optionalValue,
+  VAPI_SERVER_CREDENTIAL_ID: optionalValue,
+  VAPI_PUBLIC_BASE_URL: optionalValue,
+  VAPI_BINDINGS_FILE: optionalValue,
+  VAPI_STAGE: z.enum(["dev", "prod"]).default("dev"),
+  VAPI_WEBHOOK_TOKEN: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(32).optional()
+  ),
   LOG_LEVEL: z
     .enum(["error", "warn", "info", "http", "verbose", "debug", "silly"])
     .default("info"),
@@ -33,10 +49,6 @@ export function getEnv(): Env {
 
   cachedEnv = parsed.data;
   return cachedEnv;
-}
-
-export function getGroqApiKey(): string | undefined {
-  return getEnv().GROQ_API_KEY;
 }
 
 export function getGeminiApiKey(): string | undefined {

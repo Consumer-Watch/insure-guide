@@ -1,0 +1,65 @@
+# .vapi-ignore — explicit opt-out for resources this repo does NOT manage.
+#
+# Matched resources are skipped in BOTH directions:
+#   - `npm run pull -- <org>` never writes them to disk / tracks them.
+#   - `npm run push -- <org>` (and `npm run apply`) skips them during the
+#     load pass; ids matching the ignore list are filtered out before
+#     drift detection, validation, or any API call. Orphan-detection ALSO
+#     honors the list — a `--force` push will not silently DELETE a
+#     dashboard resource just because its local file is absent and its
+#     id matches `.vapi-ignore`.
+#   - `--force` on push bypasses the load-filter (so a deliberate override
+#     can flow through) BUT the orphan-protect still applies.
+#   - A resource that references an ignored resource (e.g. a squad
+#     pointing at `assistants/foo` while `assistants/foo` is ignored) is
+#     a validation ERROR — `--strict` push aborts before any API call.
+#
+# Use this for:
+#   - Resources owned by another team or repo
+#   - Legacy/broken resources you don't want to touch
+#   - Resource types you don't care about (e.g. an entire `simulations/**`)
+#
+# To activate this file, copy it into your org's resource directory and drop
+# the `.example` suffix:
+#
+#   cp resources/.vapi-ignore.example resources/<org>/.vapi-ignore
+#
+# Each org gets its own file — the engine reads
+# `resources/<org>/.vapi-ignore` on every pull for that org.
+#
+# ─────────────────────────────────────────────────────────────────────
+# Pattern syntax
+# ─────────────────────────────────────────────────────────────────────
+# Patterns match against `<folderPath>/<resourceId>` (no extension):
+#   - assistants/...
+#   - tools/...
+#   - squads/...
+#   - structuredOutputs/...
+#   - evals/...
+#   - simulations/personalities/...
+#   - simulations/scenarios/...
+#   - simulations/tests/...
+#   - simulations/suites/...
+#
+# Wildcards:
+#   - `*`  matches any characters within a single path segment
+#   - `**` matches across path segments
+#   - `?`  matches a single character
+#
+# Lines starting with `#` are comments. Blank lines are ignored.
+#
+# ─────────────────────────────────────────────────────────────────────
+# Examples
+# ─────────────────────────────────────────────────────────────────────
+
+# Ignore a specific assistant by exact resource ID
+# assistants/ab-assistant-56b80091
+
+# Ignore all assistants whose name starts with `legacy-`
+# assistants/legacy-*
+
+# Ignore an entire resource type
+# simulations/**
+
+# Ignore tools owned by another team
+# tools/team-x-*

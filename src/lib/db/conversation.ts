@@ -10,13 +10,15 @@ export async function saveConversationHistory({
   source,
   transcript,
   summary,
+  metadata,
 }: {
   userId?: string;
   phoneNumber?: string;
   sessionId: string;
-  source: "vapi" | "elevenlabs";
+  source: "vapi";
   transcript: unknown;
   summary: string;
+  metadata?: Record<string, unknown>;
 }) {
   const supabase = createAdminClient();
   const { data, error } = await supabase
@@ -29,6 +31,7 @@ export async function saveConversationHistory({
         source,
         transcript,
         summary,
+        metadata: metadata ?? {},
       },
       { onConflict: "session_id" }
     )
