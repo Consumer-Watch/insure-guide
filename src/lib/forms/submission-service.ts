@@ -66,7 +66,12 @@ export async function createSubmission(
   }
 
   const existing = await findExistingSubmission(formId, identity);
-  if (existing) return existing;
+  if (existing?.status === "draft") return existing;
+  if (existing) {
+    throw new Error(
+      "A completed submission already exists for this caller and form"
+    );
+  }
 
   const supabase = createAdminClient();
   const now = new Date().toISOString();
@@ -139,6 +144,9 @@ export async function setFieldValues(
   }
 
   const submission = await getSubmission(formId, submissionId);
+  if (submission.status !== "draft") {
+    throw new Error("Completed submissions cannot be changed");
+  }
   const merged = {
     ...(submission.field_values as Record<string, string>),
     ...updates,

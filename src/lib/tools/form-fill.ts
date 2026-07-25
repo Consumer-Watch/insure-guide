@@ -1,39 +1,132 @@
-import { tool } from "ai";
 import { z } from "zod";
-import { fillFormField } from "../forms/service";
-import { FORM_FIELD_MAP } from "../forms/dc-medicaid-schema";
-import { DEFAULT_FORM_ID, type ToolRuntimeContext } from "./context";
+import {
+  type AnnotatedField,
+  annotatedFieldSchema,
+  parseCheckboxValue,
+  validateFieldValue,
+} from "../forms/field-schema";
+import {
+  createSubmission,
+  getFormTemplate,
+  getProgress,
+  setFieldValues,
+} from "../forms/submission-service";
+import type { AgentTool } from "./types";
 
-const formFieldIds = Object.keys(FORM_FIELD_MAP) as [string, ...string[]];
+export const fillFieldInputSchema = z.object({
+  form_id: z
+    .string()
+    .uuid()
+    .describe("The database form ID returned by searchForm."),
+  field_id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe("The stored field_key returned by searchForm for the selected form."),
+  value: z
+    .string()
+    .max(2_000)
+    .describe("The value the caller provided for this form field."),
+});
 
-export function createFillFieldTool(context: ToolRuntimeContext = {}) {
-  const defaultFormId = context.formId ?? DEFAULT_FORM_ID;
+function canonicalChoiceValue(field: AnnotatedField, rawValue: string): string {
+  const normalized = rawValue.trim().toLocaleLowerCase();
+  const option = field.options?.find(
+    (candidate) =>
+      candidate.value.toLocaleLowerCase() === normalized ||
+      candidate.label.toLocaleLowerCase() === normalized
+  );
 
-  return tool({
-    description:
-      "Write a single DC Medicaid form field value when the user verbally provides it. " +
-      "Call once per field. Dates as YYYY-MM-DD, phone as (XXX) XXX-XXXX, yes/no radios as yes or no.",
-    inputSchema: z.object({
-      field_id: z.enum(formFieldIds).describe("The form field identifier to update."),
-      value: z.string().describe("Normalized field value."),
-      form_id: z
-        .string()
-        .default(defaultFormId)
-        .describe('Form identifier. Always "dc-medicaid" for this app.'),
-      user_id: z.string().optional().describe("User UUID when available."),
-      phone_number: z
-        .string()
-        .optional()
-        .describe("Caller phone number when user_id is unavailable."),
-    }),
-    execute: async ({ field_id, value, form_id, user_id, phone_number }) => {
-      return fillFormField({
-        fieldId: field_id,
-        value,
-        formId: form_id,
-        userId: user_id ?? context.userId,
-        phoneNumber: phone_number ?? context.phoneNumber,
-      });
-    },
-  });
+  if (!option) {
+    const allowed = (field.options ?? [])
+      .map((candidate) => `${candidate.label} (${candidate.value})`)
+      .join(", ");
+    throw new Error(
+      `Invalid value for ${field.label}. Use one of the stored options: ${allowed}`
+    );
+  }
+
+  return option.value;
 }
+
+function normalizeFieldValue(field: AnnotatedField, rawValue: string): string {
+  const value = rawValue.trim();
+
+  if (field.field_type === "radio") {
+    return canonicalChoiceValue(field, value);
+  }
+
+  if (field.field_type === "checkbox") {
+    const values = parseCheckboxValue(value).map((item) =>
+      canonicalChoiceValue(field, item)
+    );
+    return JSON.stringify([...new Set(values)]);
+  }
+
+  if (field.field_type === "date" && value) {
+    const parsed = z.iso.date().safeParse(value);
+    if (!parsed.success) {
+      throw new Error(`${field.label} must be provided as YYYY-MM-DD`);
+    }
+  }
+
+  return value;
+}
+
+export const fillFieldTool: AgentTool<typeof fillFieldInputSchema> = {
+  description:
+    "Save one caller-provided value to a database-backed form draft. The form_id and field_id must come from searchForm. Call once per field, and use the stored option value for choice fields.",
+  inputSchema: fillFieldInputSchema,
+  execute: async ({ form_id, field_id, value }, context) => {
+    if (!context.userId && !context.phoneNumber) {
+      throw new Error("Caller identity is unavailable");
+    }
+
+    const form = await getFormTemplate(form_id);
+    if (form.annotation_status !== "ready") {
+      throw new Error("Form template is not ready for submissions");
+    }
+
+    const parsedFields = z.array(annotatedFieldSchema).safeParse(form.form_fields);
+    if (!parsedFields.success) {
+      throw new Error("Stored form field definitions are invalid");
+    }
+
+    const field = parsedFields.data.find(
+      (candidate) => candidate.field_key === field_id
+    );
+    if (!field) {
+      throw new Error(`Unknown field_id for the selected form: ${field_id}`);
+    }
+
+    const normalizedValue = normalizeFieldValue(field, value);
+    if (field.required && !normalizedValue) {
+      throw new Error(`${field.label} is required and cannot be empty`);
+    }
+    validateFieldValue(field, normalizedValue);
+
+    const submission = await createSubmission(form_id, {
+      userId: context.userId,
+      phoneNumber: context.phoneNumber,
+    });
+    await setFieldValues(form_id, submission.id, {
+      [field.field_key]: normalizedValue,
+    });
+    const progress = await getProgress(form_id, submission.id);
+
+    return {
+      result: "saved",
+      form_id,
+      form_name: form.form_name,
+      field_id: field.field_key,
+      field_label: field.label,
+      value: normalizedValue,
+      progress: {
+        filled: progress.filled.length,
+        total: progress.total,
+        required_remaining: progress.required_missing,
+      },
+    };
+  },
+};

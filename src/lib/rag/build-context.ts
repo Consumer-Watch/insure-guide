@@ -1,5 +1,4 @@
 import type { SearchResult } from "./retrieve";
-import { ModelMessage } from "ai";
 
 /**
  * Formats search results into a context string for the LLM prompt.
@@ -15,13 +14,4 @@ export function buildContext(results: SearchResult[]): string {
       return `CHUNK ${i + 1} ${metadata}\n${res.content}`;
     })
     .join("\n\n---\n\n");
-}
-
-export function convertTranscriptToModelMessages(
-  transcript: Array<{ role: string; message: string }>
-): ModelMessage[] {
-  return transcript.map(({ role, message }) => ({
-    role: role === "bot" ? "assistant" : "user",
-    content: message,
-  }));
 }

@@ -14,6 +14,9 @@ node_modules/
 # env
 .env
 .env.production
+supabase/.temp
+__pycache__/
+*.pyc
 
 # logs
 logs/
