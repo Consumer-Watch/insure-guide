@@ -2,22 +2,25 @@
 
 InsureGuide uses Vapi for the complete phone-call runtime and Hono for authenticated webhooks, caller context, retrieval, and database-backed form filling.
 
-The Vapi assistant is managed from this repository. Its prompt, model, voice, transcriber, endpointing, artifacts, tools, webhook settings, dev/prod resources, phone binding, validation, and drift checks are all code-managed.
+The single Vapi assistant is managed from this repository. Its prompt, model,
+voice, transcriber, endpointing, artifacts, tools, webhook settings, phone
+binding, validation, and drift checks are all code-managed.
 
 ## Architecture
 
 ```text
 Vapi-provided phone number
   -> Vapi assistant (telephony, STT, model, TTS, turn handling)
-  -> POST /webhook/vapi
-  -> Hono tool registry
-     - rag_lookup
-     - fillField
-     - searchForm
+  -> Hono
+     - POST /webhook/vapi (Vapi events)
+     - POST /api/tools/rag-lookup
+     - POST /api/tools/search-form
+     - POST /api/tools/fill-field
   -> Supabase
 ```
 
-Vapi is the sole voice runtime; Hono only handles authenticated events and application tools.
+Vapi is the sole voice runtime; Hono handles authenticated events and exposes
+each application tool through its own REST endpoint.
 
 ## Start
 

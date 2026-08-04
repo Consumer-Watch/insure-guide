@@ -26,9 +26,7 @@ function required(name: string): string {
 }
 
 function publicWebhookUrl(): string {
-  const value =
-    process.env.VAPI_PROD_PUBLIC_BASE_URL?.trim() ||
-    required("VAPI_PUBLIC_BASE_URL");
+  const value = required("VAPI_PUBLIC_BASE_URL");
   const parsed = new URL(value);
   if (parsed.protocol !== "https:") {
     throw new Error("The production Vapi public base URL must use https");

@@ -12,10 +12,9 @@ const statePath = resolve(`vapi/.vapi-state.${org}.json`);
 const outputPath = resolve("vapi/runtime-bindings.json");
 
 const state = stateSchema.parse(JSON.parse(readFileSync(statePath, "utf8")));
-const dev = state.assistants["insure-guide-dev"]?.uuid;
-const prod = state.assistants["insure-guide-prod"]?.uuid;
+const assistantId = state.assistants["insure-guide"]?.uuid;
 
-if (!dev && !prod) {
+if (!assistantId) {
   throw new Error(
     `No InsureGuide assistant bindings were found in ${statePath}`
   );
@@ -26,8 +25,7 @@ await Bun.write(
   `${JSON.stringify(
     {
       assistants: {
-        ...(dev ? { dev } : {}),
-        ...(prod ? { prod } : {}),
+        main: assistantId,
       },
     },
     null,

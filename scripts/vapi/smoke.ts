@@ -2,12 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 import { AGENT_TOOL_NAMES } from "../../src/lib/tools";
-import { resolveVapiStage } from "../../src/lib/vapi/assistant-bindings";
 
 const bindingsSchema = z.object({
   assistants: z.object({
-    dev: z.string().uuid().optional(),
-    prod: z.string().uuid().optional(),
+    main: z.string().uuid().optional(),
   }),
 });
 
@@ -18,18 +16,15 @@ function required(name: string): string {
 }
 
 const apiKey = required("VAPI_API_KEY");
-const stage = resolveVapiStage(process.env.VAPI_STAGE);
 const baseUrl = process.env.VAPI_BASE_URL ?? "https://api.vapi.ai";
 const bindings = bindingsSchema.parse(
   JSON.parse(readFileSync(resolve("vapi/runtime-bindings.json"), "utf8"))
 );
 const assistantId =
-  (stage === "prod"
-    ? process.env.VAPI_PROD_ASSISTANT_ID
-    : process.env.VAPI_DEV_ASSISTANT_ID) ?? bindings.assistants[stage];
+  process.env.VAPI_ASSISTANT_ID ?? bindings.assistants.main;
 
 if (!assistantId) {
-  throw new Error(`No ${stage} assistant binding is available`);
+  throw new Error("No managed Vapi assistant binding is available");
 }
 
 async function vapiGet(path: string) {
@@ -67,12 +62,7 @@ if (JSON.stringify(expected) !== JSON.stringify(actual)) {
   );
 }
 
-const publicBaseUrl =
-  stage === "prod"
-    ? process.env.VAPI_PROD_PUBLIC_BASE_URL?.trim() ||
-      process.env.VAPI_PUBLIC_BASE_URL?.trim()
-    : process.env.VAPI_DEV_PUBLIC_BASE_URL?.trim() ||
-      process.env.VAPI_PUBLIC_BASE_URL?.trim();
+const publicBaseUrl = process.env.VAPI_PUBLIC_BASE_URL?.trim();
 if (publicBaseUrl) {
   const health = await fetch(
     `${publicBaseUrl.replace(/\/$/, "")}/health`
@@ -86,7 +76,6 @@ console.log(
   JSON.stringify(
     {
       status: "ok",
-      stage,
       assistantId,
       tools: actual,
       backendChecked: Boolean(publicBaseUrl),

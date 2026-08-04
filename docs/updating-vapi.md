@@ -1,6 +1,6 @@
 # Updating Vapi from code
 
-This repository is the source of truth for the InsureGuide Vapi assistants.
+This repository is the source of truth for one InsureGuide Vapi assistant.
 Do not make routine prompt, tool, model, voice, or webhook changes in the Vapi
 dashboard. Dashboard changes create drift and can be overwritten by the next
 GitOps apply.
@@ -12,17 +12,48 @@ GitOps apply.
 | System prompt and spoken behavior | `src/lib/vapi/agent-config.ts` |
 | First message, model, voice, transcriber, timeout, interruption, artifacts | `src/lib/vapi/agent-config.ts` |
 | Tool names and registry membership | `src/lib/tools/index.ts` |
-| `rag_lookup` schema and behavior | `src/lib/tools/question-answering.ts` |
+| `ragLookup` schema and behavior | `src/lib/tools/question-answering.ts` |
 | `searchForm` schema and behavior | `src/lib/tools/form-search.ts` |
 | `fillField` schema and behavior | `src/lib/tools/form-fill.ts` |
 | Vapi JSON Schema generation | `src/lib/vapi/gitops-resources.ts` |
-| Development/production assistant resources | `vapi/resources/insure-guide/assistants/` |
+| Single assistant resource | `vapi/resources/insure-guide/assistants/insure-guide.ts` |
 | Vapi tool resources | `vapi/resources/insure-guide/tools/` |
 
 The tool resource files are intentionally thin. They call
 `createVapiToolResource`, which converts the core tool's Zod schema and
 description into Vapi's function definition. Do not manually duplicate a JSON
 Schema in the Vapi resource or dashboard.
+
+## Viewing the assistant
+
+View the exact local configuration that a GitOps apply will send:
+
+```bash
+# Complete assistant definition, final composed system prompt, and tools
+bun run vapi:show
+
+# Just the final system prompt messages
+bun run vapi:show:prompt
+
+# Just the generated tool definitions and JSON Schemas
+bun run vapi:show:tools
+```
+
+The system prompt is composed in `src/lib/vapi/agent-config.ts` from the base
+prompt in `src/lib/agents/system-prompt.ts`. `vapi:show:prompt` displays the
+final combined value Vapi receives.
+
+To compare code with the currently deployed assistant, including the saved
+tools referenced by its remote `model.toolIds`, run:
+
+```bash
+bun run vapi:show:remote
+bun run vapi:show:remote:prompt
+bun run vapi:show:remote:tools
+```
+
+The remote command uses only `VAPI_ASSISTANT_ID` and fetches only that
+assistant and the tools directly attached to it.
 
 ## Before editing
 
@@ -34,18 +65,32 @@ npm ci --prefix vapi --omit=optional
 bun run vapi:pull
 ```
 
-Review any dashboard drift before continuing. A pull is local-first and will
-not silently overwrite a locally modified resource.
+`vapi:pull` requires `VAPI_ASSISTANT_ID` and refreshes only that assistant's
+GitOps UUID and drift baseline. It always runs in state-only bootstrap mode,
+disables phone binding discovery, and does not materialize dashboard resources
+into `vapi/resources/`. It follows only that assistant's `model.toolIds`,
+bootstraps those tool mappings, and then discards unrelated credential and
+resource mappings. Commit the generated
+`vapi/.vapi-state.insure-guide.json` so local development and CI continue to
+update that same assistant.
+
+For inspection, the same pull saves two ignored, read-only files:
+
+- `vapi/remote/insure-guide.json` contains the complete remote assistant
+  definition and the full definitions of its attached saved tools.
+- `vapi/remote/insure-guide-system-prompt.md` contains the remote system prompt
+  by itself.
+
+These files show dashboard state; they are not applied by GitOps and are not
+the code source of truth.
 
 ## Updating the prompt or assistant settings
 
 1. Edit `VAPI_SYSTEM_PROMPT` or the returned assistant configuration in
    `src/lib/vapi/agent-config.ts`.
-2. Keep shared behavior in the common configuration so development and
-   production stay aligned.
-3. If a setting must differ by stage, branch on the existing `stage` argument
-   rather than creating an unrelated assistant definition.
-4. Validate and preview:
+2. Keep all assistant behavior in that one configuration. This repository does
+   not create environment-specific assistant copies.
+3. Validate and preview:
 
 ```bash
 bun run typecheck
@@ -54,24 +99,16 @@ bun run vapi:validate
 bun run vapi:plan
 ```
 
-5. Apply to development and test a real call:
+4. Apply the reviewed change and test a real call:
 
 ```bash
-bun run vapi:apply:dev
+bun run vapi:apply
 bun run vapi:bindings
 bun run vapi:smoke
 ```
 
-6. After reviewing the Git diff and development call, apply production:
-
-```bash
-bun run vapi:apply:prod
-bun run vapi:bindings
-VAPI_STAGE=prod bun run vapi:smoke
-```
-
-Production should normally be applied through the protected `vapi-prod`
-GitHub environment.
+The protected `vapi-production` GitHub environment is the recommended way to
+apply the single live assistant after reviewing the plan.
 
 ## Updating an existing tool
 
@@ -86,7 +123,7 @@ For a schema or behavior change:
    from `ToolRuntimeContext` built by the authenticated Vapi webhook.
 3. Add or update tests in `tests/vapi-tools.test.ts` and
    `tests/vapi-webhook.test.ts`.
-4. Run the validation and development apply commands above.
+4. Run the validation and apply commands above.
 5. Deploy the updated Hono application whenever `execute` or webhook behavior
    changed.
 
@@ -104,7 +141,7 @@ version cannot yet process.
 
 ## Adding or removing a tool
 
-The current contract intentionally exposes exactly `rag_lookup`, `fillField`,
+The current contract intentionally exposes exactly `ragLookup`, `fillField`,
 and `searchForm`. Changing that list is an API change.
 
 To add a tool deliberately:
@@ -117,7 +154,7 @@ To add a tool deliberately:
    `src/lib/vapi/gitops-resources.ts`.
 6. Add a thin resource file under
    `vapi/resources/insure-guide/tools/`.
-7. Add the resource path to the stage selection in
+7. Add the resource path to the managed selection in
    `scripts/vapi/run-gitops.ts`.
 8. Update the exact-name tests and the system prompt.
 9. Validate, preview, and review the new-resource safety warning.
@@ -126,7 +163,7 @@ The official GitOps engine blocks unclassified new files. Only after confirming
 that every listed orphan is a genuinely new Vapi resource should you run:
 
 ```bash
-bun run vapi:apply:dev -- --allow-new-files
+bun run vapi:apply -- --allow-new-files
 ```
 
 Never add `--allow-new-files` to the default scripts or CI workflow.
@@ -146,16 +183,19 @@ Before production apply, confirm:
 - Prompt instructions match the tool schemas and result shapes.
 - Hono is deployed before any incompatible Vapi schema starts using it.
 - `bun run vapi:plan` shows only expected resources.
-- A development phone call completes the changed flow.
+- A real phone call completes the changed flow.
 
 ## Drift and rollback
 
 Detect dashboard drift:
 
 ```bash
-bun run vapi:audit
 bun run vapi:plan
 ```
+
+`vapi:plan` previews the assistant and tool resources explicitly managed by
+this repository. The upstream organization-wide audit is intentionally not
+part of the normal workflow because unrelated Vapi resources are out of scope.
 
 List and restore GitOps snapshots:
 
@@ -165,4 +205,4 @@ bun run vapi:rollback -- --to <ISO-timestamp>
 ```
 
 For a normal source rollback, revert the Git commit, run `vapi:plan`, apply the
-previous development configuration, test it, and then apply production.
+previous configuration, test it, and reapply it.

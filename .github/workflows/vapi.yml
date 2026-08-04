@@ -5,12 +5,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      stage:
-        description: Vapi environment to apply
-        required: true
-        type: choice
-        options: [dev, prod]
 
 permissions:
   contents: read
@@ -21,9 +15,8 @@ jobs:
     env:
       VAPI_ORG_SLUG: ${{ vars.VAPI_ORG_SLUG || 'insure-guide' }}
       VAPI_PUBLIC_BASE_URL: ${{ vars.VAPI_PUBLIC_BASE_URL || 'https://example.invalid' }}
-      VAPI_DEV_PUBLIC_BASE_URL: ${{ vars.VAPI_DEV_PUBLIC_BASE_URL }}
-      VAPI_PROD_PUBLIC_BASE_URL: ${{ vars.VAPI_PROD_PUBLIC_BASE_URL }}
       VAPI_SERVER_CREDENTIAL_ID: ${{ vars.VAPI_SERVER_CREDENTIAL_ID }}
+      VAPI_ASSISTANT_ID: ${{ vars.VAPI_ASSISTANT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -50,9 +43,8 @@ jobs:
       VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
       VAPI_ORG_SLUG: ${{ vars.VAPI_ORG_SLUG || 'insure-guide' }}
       VAPI_PUBLIC_BASE_URL: ${{ vars.VAPI_PUBLIC_BASE_URL }}
-      VAPI_DEV_PUBLIC_BASE_URL: ${{ vars.VAPI_DEV_PUBLIC_BASE_URL }}
-      VAPI_PROD_PUBLIC_BASE_URL: ${{ vars.VAPI_PROD_PUBLIC_BASE_URL }}
       VAPI_SERVER_CREDENTIAL_ID: ${{ vars.VAPI_SERVER_CREDENTIAL_ID }}
+      VAPI_ASSISTANT_ID: ${{ vars.VAPI_ASSISTANT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -69,22 +61,19 @@ jobs:
       - if: ${{ env.VAPI_API_KEY == '' }}
         run: echo "VAPI_API_KEY is not configured; skipping the remote drift check."
       - if: ${{ env.VAPI_API_KEY != '' }}
-        run: bun run vapi:audit
-      - if: ${{ env.VAPI_API_KEY != '' }}
         run: bun run vapi:plan
 
   apply:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: validate
     runs-on: ubuntu-latest
-    environment: vapi-${{ inputs.stage }}
+    environment: vapi-production
     env:
       VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
       VAPI_ORG_SLUG: ${{ vars.VAPI_ORG_SLUG || 'insure-guide' }}
       VAPI_PUBLIC_BASE_URL: ${{ vars.VAPI_PUBLIC_BASE_URL }}
-      VAPI_DEV_PUBLIC_BASE_URL: ${{ vars.VAPI_DEV_PUBLIC_BASE_URL }}
-      VAPI_PROD_PUBLIC_BASE_URL: ${{ vars.VAPI_PROD_PUBLIC_BASE_URL }}
       VAPI_SERVER_CREDENTIAL_ID: ${{ vars.VAPI_SERVER_CREDENTIAL_ID }}
+      VAPI_ASSISTANT_ID: ${{ vars.VAPI_ASSISTANT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -98,9 +87,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: npm ci --prefix vapi --omit=optional
       - run: bun run vapi:plan
-      - run: bun run vapi:apply:${{ inputs.stage }}
+      - run: bun run vapi:apply
       - run: bun run vapi:bindings
       - uses: actions/upload-artifact@v4
         with:
-          name: vapi-runtime-bindings-${{ inputs.stage }}
+          name: vapi-runtime-bindings
           path: vapi/runtime-bindings.json
