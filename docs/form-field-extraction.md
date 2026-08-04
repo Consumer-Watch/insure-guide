@@ -289,12 +289,13 @@ POST /api/forms/ingest
 Content-Type: multipart/form-data
 
 form_name: string
+state: string (required two-letter postal code, e.g. DC)
 pdf: file
 ```
 
 Creates a `forms` row and uploads the template PDF **only when annotation succeeds**. The pipeline runs in memory first; nothing is written on failure.
 
-Response includes `annotation_status` (always `ready` on success), `source` (`flash` | `claude`), and annotated `form_fields`.
+Response includes normalized uppercase `state`, `annotation_status` (always `ready` on success), `source` (`flash` | `claude`), and annotated `form_fields`.
 
 On validation failure returns `422`:
 
@@ -308,7 +309,7 @@ On validation failure returns `422`:
 GET /api/forms/:id
 ```
 
-Returns `form_name`, `form_fields`, `template_pdf_path`, `annotation_status`.
+Returns `form_name`, `form_fields`, `template_pdf_path`, `annotation_status`, and `state`.
 
 ### Submissions
 

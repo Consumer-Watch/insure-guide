@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { agentTools, type AgentToolName } from "../tools";
+import { createVapiApiRequestTarget } from "./agent-config";
 
 function jsonSchemaForTool(name: AgentToolName): Record<string, unknown> {
   const schema = z.toJSONSchema(agentTools[name].inputSchema, {
@@ -14,7 +15,7 @@ const toolMessages: Record<
   AgentToolName,
   Array<Record<string, unknown>>
 > = {
-  rag_lookup: [
+  ragLookup: [
     {
       type: "request-start",
       blocking: false,
@@ -33,6 +34,13 @@ const toolMessages: Record<
       content: "Let me find that form.",
     },
   ],
+  getFormFields: [
+    {
+      type: "request-start",
+      blocking: false,
+      content: "Let me pull up the fields for that form.",
+    },
+  ],
   fillField: [
     {
       type: "request-start",
@@ -44,14 +52,21 @@ const toolMessages: Record<
 
 export function createVapiToolResource(name: AgentToolName) {
   const selected = agentTools[name];
+  const target = createVapiApiRequestTarget(name);
   return {
-    type: "function",
-    async: false,
+    type: "apiRequest",
+    method: "POST",
+    url: target.url,
+    timeoutSeconds: 20,
+    credentialId: target.credentialId,
+    body: jsonSchemaForTool(name),
+    parameters: [
+      { key: "_phone_number", value: "{{ customer.number }}" },
+      { key: "_call_id", value: "{{ call.id }}" },
+    ],
     function: {
       name,
       description: selected.description,
-      strict: true,
-      parameters: jsonSchemaForTool(name),
     },
     messages: toolMessages[name],
   };

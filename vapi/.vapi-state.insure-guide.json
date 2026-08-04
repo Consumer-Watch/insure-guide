@@ -1,0 +1,29 @@
+{
+  "credentials": {},
+  "assistants": {
+    "insure-guide": {
+      "uuid": "5f629cec-1e52-4fa8-b720-3ce22b5a6601"
+    }
+  },
+  "structuredOutputs": {},
+  "tools": {
+    "rag-lookup": {
+      "uuid": "86466676-83a5-412c-8da3-0a82c55f974a"
+    },
+    "fill-field": {
+      "uuid": "593990d4-6b2f-46bd-aae1-2d349d1ecfba"
+    },
+    "get-form-fields": {
+      "uuid": "2f9fec2e-1dcf-4d14-acfe-2af498497cfb"
+    },
+    "search-form": {
+      "uuid": "8f708b4a-b041-4bba-8359-3a42989c52d9"
+    }
+  },
+  "squads": {},
+  "personalities": {},
+  "scenarios": {},
+  "simulations": {},
+  "simulationSuites": {},
+  "evals": {}
+}

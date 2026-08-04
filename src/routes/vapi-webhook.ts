@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
 import { z, ZodError } from "zod";
 import { saveConversationHistory } from "../lib/db/conversation";
@@ -15,20 +14,30 @@ import {
   type ToolRuntimeContext,
 } from "../lib/tools";
 import { resolveAssistantId } from "../lib/vapi/assistant-bindings";
+import { isAuthorizedVapiRequest } from "../lib/vapi/request-auth";
 
 const log = createComponentLogger("vapi-webhook");
 
 const callSchema = z
   .object({
-    id: z.string().optional(),
-    orgId: z.string().optional(),
-    assistantId: z.string().optional(),
-    phoneNumberId: z.string().optional(),
-    status: z.string().optional(),
-    type: z.string().optional(),
-    customer: z.object({ number: z.string().optional() }).passthrough().optional(),
-    phoneNumber: z.object({ number: z.string().optional() }).passthrough().optional(),
-    analysis: z.object({ summary: z.string().optional() }).passthrough().optional(),
+    id: z.string().nullish(),
+    orgId: z.string().nullish(),
+    assistantId: z.string().nullish(),
+    phoneNumberId: z.string().nullish(),
+    status: z.string().nullish(),
+    type: z.string().nullish(),
+    customer: z
+      .object({ number: z.string().nullish() })
+      .passthrough()
+      .nullish(),
+    phoneNumber: z
+      .object({ number: z.string().nullish() })
+      .passthrough()
+      .nullish(),
+    analysis: z
+      .object({ summary: z.string().nullish() })
+      .passthrough()
+      .nullish(),
   })
   .passthrough();
 
@@ -53,6 +62,7 @@ const vapiMessageSchema = z
   .object({
     type: z.string().min(1),
     timestamp: z.number().optional(),
+    status: z.string().nullish(),
     startedAt: z.string().optional(),
     endedAt: z.string().optional(),
     cost: z.number().optional(),
@@ -75,6 +85,13 @@ const vapiMessageSchema = z
       .optional(),
     analysis: z.object({ summary: z.string().optional() }).passthrough().optional(),
     endedReason: z.string().optional(),
+    inboundPhoneCallDebuggingArtifacts: z
+      .object({
+        error: z.string().nullish(),
+        assistantRequestError: z.string().nullish(),
+      })
+      .passthrough()
+      .nullish(),
   })
   .passthrough();
 
@@ -94,23 +111,6 @@ function extractPhone(message: VapiMessage): string | undefined {
 
 function extractUserId(message: VapiMessage): string | undefined {
   return message.user_data?.user_id ?? message.customer?.metadata?.user_id;
-}
-
-function safeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left);
-  const rightBuffer = Buffer.from(right);
-  if (leftBuffer.length !== rightBuffer.length) return false;
-  return timingSafeEqual(leftBuffer, rightBuffer);
-}
-
-export function isAuthorizedVapiRequest(
-  authorizationHeader: string | undefined,
-  expectedToken: string | undefined
-): boolean {
-  if (!authorizationHeader || !expectedToken) return false;
-  const prefix = "Bearer ";
-  if (!authorizationHeader.startsWith(prefix)) return false;
-  return safeEqual(authorizationHeader.slice(prefix.length), expectedToken);
 }
 
 async function withDeadline<T>(
@@ -330,9 +330,7 @@ export async function handleVapiWebhook(c: Context) {
     case "assistant-request": {
       const assistantId = resolveAssistantId();
       if (!assistantId) {
-        log.error("No Vapi assistant binding is configured", {
-          stage: process.env.VAPI_STAGE ?? "dev",
-        });
+        log.error("No Vapi assistant binding is configured");
         return c.json({ error: "Vapi assistant is not configured" }, 503);
       }
 
@@ -428,6 +426,18 @@ export async function handleVapiWebhook(c: Context) {
       });
 
       return c.json({ status: "success", callId, summarized: true });
+    }
+
+    case "status-update": {
+      log.warn("Vapi status update", {
+        callId: message.call?.id ?? undefined,
+        status: message.status ?? undefined,
+        endedReason: message.endedReason ?? undefined,
+        hasAssistantRequestError: Boolean(
+          message.inboundPhoneCallDebuggingArtifacts?.assistantRequestError
+        ),
+      });
+      return c.json({ status: "received", type: message.type });
     }
 
     default:

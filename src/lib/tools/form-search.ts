@@ -1,55 +1,61 @@
 import { z } from "zod";
-import { annotatedFieldSchema } from "../forms/field-schema";
 import { createAdminClient } from "../supabase";
 import type { AgentTool } from "./types";
 
-interface FormSearchRecord {
+export interface FormSearchRecord {
   id: string;
   form_name: string;
   form_fields: unknown;
   annotation_status: string;
   last_updated_at: string;
+  state: string | null;
+}
+
+export interface FormSearchRpc {
+  (
+    functionName: "search_forms",
+    args: { search_query: string; filter_state: string | null }
+  ): Promise<{ data: FormSearchRecord[] | null; error: unknown }>;
 }
 
 export function formatFormSearchResult(form: FormSearchRecord) {
-  const fields = z.array(annotatedFieldSchema).parse(form.form_fields);
   return {
     form_id: form.id,
     form_name: form.form_name,
-    metadata: {
-      status: form.annotation_status,
-      last_updated_at: form.last_updated_at,
-    },
-    fields: fields.map((field) => ({
-      field_id: field.field_key,
-      label: field.label,
-      description: field.description,
-      required: field.required,
-      type: field.field_type,
-      options: field.options?.map(({ value, label }) => ({ value, label })),
-    })),
+    state: form.state,
   };
 }
 
-export async function searchForms(formName: string) {
-  const supabase = createAdminClient();
-  const { data, error } = await supabase
-    .from("forms")
-    .select("id, form_name, form_fields, annotation_status, last_updated_at")
-    .eq("annotation_status", "ready")
-    .ilike("form_name", `%${formName.trim()}%`)
-    .order("last_updated_at", { ascending: false });
+function normalizeState(state: string | undefined): string | null {
+  return state?.trim().toUpperCase() || null;
+}
+
+export async function searchForms(
+  formName: string,
+  state?: string,
+  rpc: FormSearchRpc = (functionName, args) =>
+    createAdminClient().rpc(functionName, args) as unknown as ReturnType<FormSearchRpc>
+) {
+  const { data, error } = await rpc("search_forms", {
+    search_query: formName.trim(),
+    filter_state: normalizeState(state),
+  });
 
   if (error) throw error;
 
   if (!data || data.length === 0) {
-    return { found: false, match_count: 0, forms: [] };
+    return {
+      result: "form_not_found",
+      instruction: "No matching form was found. Tell the caller it is unavailable.",
+      selectedForm: null,
+    };
   }
 
   return {
-    found: true,
-    match_count: data.length,
-    forms: data.map((form) => formatFormSearchResult(form)),
+    result: "form_found",
+    instruction:
+      "A matching form was found. Do not say it is unavailable. Call getFormFields with selectedForm.form_id before collecting or saving any field values.",
+    selectedForm: formatFormSearchResult(data[0]),
   };
 }
 
@@ -60,11 +66,19 @@ export const formSearchInputSchema = z.object({
     .min(1)
     .max(200)
     .describe("The form name or partial form name provided by the caller."),
+  state: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z]{2}$/)
+    .optional()
+    .describe(
+      "Optional two-letter US state or district code, e.g. DC. Provide it whenever the caller's jurisdiction is known."
+    ),
 });
 
 export const formSearchTool: AgentTool<typeof formSearchInputSchema> = {
   description:
-    "Search the forms stored in the database by name. Returns matching form IDs and their stored field definitions, including field IDs and caller-facing labels. Use this before filling any form.",
+    "Find the best matching stored form by name using order-independent word matching. Include the caller's two-letter state or district code whenever known. Returns one selected form with its ID; call getFormFields next to retrieve its fields.",
   inputSchema: formSearchInputSchema,
-  execute: async ({ form_name }) => searchForms(form_name),
+  execute: async ({ form_name, state }) => searchForms(form_name, state),
 };

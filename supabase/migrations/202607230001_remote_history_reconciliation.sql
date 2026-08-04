@@ -1,0 +1,4 @@
+-- This migration existed in the linked remote project's migration history but
+-- was missing from this repository. Its schema delta is captured by the
+-- subsequent `reconcile_remote_schema` migration generated from that project.
+-- Keep this file so local and remote migration histories remain aligned.

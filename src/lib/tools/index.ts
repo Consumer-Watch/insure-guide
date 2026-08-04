@@ -1,12 +1,14 @@
 import { fillFieldTool } from "./form-fill";
 import { formSearchTool } from "./form-search";
+import { getFormFieldsTool } from "./get-form-fields";
 import { ragLookupTool } from "./question-answering";
 import type { ToolRuntimeContext } from "./context";
 import type { AgentTool } from "./types";
 
 export const agentTools = {
-  rag_lookup: ragLookupTool,
+  ragLookup: ragLookupTool,
   fillField: fillFieldTool,
+  getFormFields: getFormFieldsTool,
   searchForm: formSearchTool,
 } as const;
 

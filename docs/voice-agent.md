@@ -1,22 +1,28 @@
 # Code-managed Vapi agent
 
-Vapi owns the entire voice layer: the provided phone number, transcription, model execution, speech, interruption handling, and call orchestration. Hono exposes one authenticated endpoint at `POST /webhook/vapi` for assistant selection, the exact three application tools, and end-of-call reports.
+Vapi owns the entire voice layer: the provided phone number, transcription,
+model execution, speech, interruption handling, and call orchestration. Hono
+exposes `POST /webhook/vapi` for Vapi events and one authenticated REST
+endpoint for each application tool.
 
 ## Source of truth
 
 - `src/lib/tools/index.ts` is the only tool registry.
 - `src/lib/vapi/agent-config.ts` contains the prompt and shared assistant settings.
 - `src/lib/vapi/gitops-resources.ts` generates Vapi function definitions directly from each tool's Zod schema.
-- `vapi/resources/insure-guide/` contains the dev/prod resources consumed by the vendored official Vapi GitOps engine.
-- `vapi/runtime-bindings.json` maps the code resource names to deployed assistant UUIDs.
+- `vapi/resources/insure-guide/` contains the single assistant and four tool resources consumed by the vendored official Vapi GitOps engine.
+- `vapi/runtime-bindings.json` maps the one code resource to its deployed assistant UUID.
 
 The only exposed tools are:
 
-- `rag_lookup`
+- `ragLookup`
 - `fillField`
+- `getFormFields`
 - `searchForm`
 
-Form IDs, field keys, labels, types, validation, and options come from Supabase. The agent must call `searchForm` before `fillField`; it has no default or hardcoded form.
+Form IDs, field keys, labels, types, validation, and options come from Supabase. The agent must call `searchForm`, then `getFormFields`, before `fillField`; it has no default or hardcoded form.
+
+`searchForm` accepts `form_name` and an optional two-letter `state` code. It returns only the highest-ranked selected form. `getFormFields` receives that form ID and returns its field definitions.
 
 ## 1. Configure Vapi and the webhook
 
@@ -33,13 +39,21 @@ Put the generated value in `VAPI_WEBHOOK_TOKEN`. In Vapi, create a Custom Creden
 Authorization: Bearer <the same VAPI_WEBHOOK_TOKEN>
 ```
 
-Set `VAPI_SERVER_CREDENTIAL_ID` to that credential's UUID. Set the public HTTPS origin serving Hono in `VAPI_PUBLIC_BASE_URL`; resources append `/webhook/vapi` automatically.
+Set `VAPI_SERVER_CREDENTIAL_ID` to that credential's UUID. Set the public HTTPS
+origin serving Hono in `VAPI_PUBLIC_BASE_URL`; the generated resources append
+the appropriate event or tool route automatically.
 
-For local development, expose Hono's port 3001 with an HTTPS tunnel and use that origin:
+For local development with the configured Hookdeck source, start Hono and the
+tunnel in separate terminals:
 
 ```bash
-ngrok http 3001
+bun run dev
+bun run tunnel
 ```
+
+The Hookdeck listener must stay rooted at `/` so it forwards the incoming
+request path. Do not set a fixed `--path`, or every tool request will be sent to
+the same local handler.
 
 Vapi control-plane commands require `VAPI_API_KEY`. The running Hono webhook
 does not use that key; it authenticates incoming requests with
@@ -67,43 +81,69 @@ bun run vapi:validate
 
 `--omit=optional` avoids installing the GitOps CLI's optional microphone and speaker packages; they are not needed for configuration management.
 
-## 3. Pull the existing assistant baseline
+## 3. Bind one existing assistant
 
-Before making the repository authoritative, pull the current organization:
+Set the ID of the one assistant this repository will manage:
+
+```env
+VAPI_ASSISTANT_ID=00000000-0000-0000-0000-000000000000
+```
+
+Then pull only that assistant:
 
 ```bash
 bun run vapi:pull
 ```
 
-This local-first pull writes the remote resources without overwriting locally modified files. Review the pulled assistant's model, voice, transcriber, and call settings against `src/lib/vapi/agent-config.ts`. Preserve any working settings you want as code, then validate again. Pulling requires the API key and cannot be completed without access to the Vapi organization. Use `bun run vapi:pull -- --bootstrap` only when you intentionally want a state-only refresh.
+The wrapper always sends the official GitOps engine `--type assistants --id
+VAPI_ASSISTANT_ID`. It does not materialize the organization's other
+assistants, phone numbers, or resources. It follows `model.toolIds` and
+bootstraps only the saved tools attached to that assistant.
 
-Do not commit `.env` or GitOps drift snapshots. The Vapi state file contains resource IDs rather than credentials and is the GitOps mapping used for apply and rollback.
+The wrapper always uses GitOps bootstrap mode and disables binding discovery.
+It refreshes the UUID and drift baseline for that one assistant without
+materializing dashboard resources into `vapi/resources/`. An unscoped
+organization pull is not exposed by the repository's package scripts.
+
+The pull also writes an ignored inspection snapshot to
+`vapi/remote/insure-guide.json` and its extracted prompt to
+`vapi/remote/insure-guide-system-prompt.md`. These show remote Vapi state and
+are never applied as managed resources.
+
+Inspect the exact local code definition or compare it with the selected remote
+assistant:
+
+```bash
+bun run vapi:show
+bun run vapi:show:prompt
+bun run vapi:show:tools
+bun run vapi:show:remote
+bun run vapi:show:remote:prompt
+bun run vapi:show:remote:tools
+```
+
+Do not commit `.env` or GitOps drift snapshots. Commit the generated
+`.vapi-state.insure-guide.json`: it contains resource UUID mappings rather than
+credentials and lets CI update the same assistant instead of creating another
+one.
 
 ## 4. Preview and apply
 
 ```bash
 bun run vapi:plan
-bun run vapi:apply:dev
+bun run vapi:apply
 bun run vapi:bindings
 ```
 
 The first creation of new resource files may trigger the official GitOps orphan-safety gate. Review every proposed creation and pass the upstream approval flag only for the reviewed first apply; the wrapper intentionally never bypasses this gate automatically.
 
-Production is separate:
-
-```bash
-bun run vapi:plan
-bun run vapi:apply:prod
-bun run vapi:bindings
-```
-
-Use a protected CI environment for production approval. The API can also use `VAPI_DEV_ASSISTANT_ID` and `VAPI_PROD_ASSISTANT_ID` as direct deployment-time overrides.
-
-In GitHub, configure `vapi-readonly`, `vapi-dev`, and `vapi-prod` environments.
+There is no second development or production assistant. Test the preview and
+the one managed assistant carefully before applying. In GitHub, configure
+`vapi-readonly` and `vapi-production` environments.
 Protect `vapi-readonly` before allowing a pull request to use the Vapi API key,
-and require reviewers for `vapi-prod`. Store `VAPI_API_KEY` as an environment
-secret and the non-secret URLs, slug, and credential ID as environment
-variables.
+and require reviewers for `vapi-production`. Store `VAPI_API_KEY` as an
+environment secret and the non-secret public URL, slug, assistant ID, and
+credential ID as environment variables.
 
 ## 5. Start or deploy Hono
 
@@ -138,7 +178,7 @@ The binding sets the number's server URL and Custom Credential and clears `assis
 bun run vapi:smoke
 ```
 
-The smoke command verifies that the deployed assistant contains exactly the registry's three tool names and checks Hono health when a public base URL is configured.
+The smoke command verifies that the deployed assistant contains exactly the registry's four tool names and checks Hono health when a public base URL is configured.
 
 Then call the Vapi-provided number and verify:
 
@@ -154,22 +194,34 @@ Then call the Vapi-provided number and verify:
 
 `POST /webhook/vapi` accepts:
 
-- `assistant-request`: selects the code-managed dev/prod assistant and supplies bounded caller history.
+- `assistant-request`: selects the single code-managed assistant and supplies bounded caller history.
 - `tool-calls`: validates the event and Zod arguments, constructs trusted caller context from the Vapi call, executes the registry entry, and returns Vapi's correlated `results`.
 - `end-of-call-report`: upserts Vapi's call summary and metadata by call ID.
 
-All requests require the Custom Credential bearer token. Caller identity is never accepted from model-generated tool arguments.
+Vapi's API Request tools call:
+
+- `POST /api/tools/rag-lookup`
+- `POST /api/tools/search-form`
+- `POST /api/tools/get-form-fields`
+- `POST /api/tools/fill-field`
+
+All event and tool requests require the Custom Credential bearer token. Caller
+identity and call ID are injected as static Vapi body fields and are never
+accepted from model-generated tool arguments.
 
 ## Drift, audit, and rollback
 
 ```bash
-bun run vapi:audit
 bun run vapi:plan
 bun run vapi:rollback -- --list
 bun run vapi:rollback -- --to <ISO-timestamp>
 ```
 
-CI validates TypeScript, the exact tool list, generated schemas, and GitOps resources. With Vapi secrets configured, it also performs a read-only remote plan and audit. Rollback uses the official GitOps snapshot flow; for a source rollback, revert the Git commit, preview, and apply the previous stage resource.
+CI validates TypeScript, the exact tool list, generated schemas, and the one
+assistant resource. With Vapi secrets configured, it performs a read-only plan
+for the resources managed by this repository. It does not run the upstream
+organization-wide audit. Rollback uses the official GitOps snapshot flow; for
+a source rollback, revert the Git commit, preview, and reapply it.
 
 For the day-to-day prompt and tool workflow, see
 [Updating Vapi from code](./updating-vapi.md).

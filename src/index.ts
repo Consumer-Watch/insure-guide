@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { handleVapiWebhook } from "./routes/vapi-webhook";
 import { formRoutes } from "./routes/forms";
+import { vapiToolRoutes } from "./routes/vapi-tools";
 
 const app = new Hono();
 
@@ -31,6 +32,7 @@ app.get("/health", (c) =>
 );
 
 app.post("/webhook/vapi", handleVapiWebhook);
+app.route("/api/tools", vapiToolRoutes);
 app.route("/api/forms", formRoutes);
 
 export default app;

@@ -15,13 +15,11 @@ const envSchema = z.object({
   COHERE_API_KEY: optionalValue,
   VAPI_API_KEY: optionalValue,
   VAPI_ORG_SLUG: optionalValue,
-  VAPI_DEV_ASSISTANT_ID: optionalValue,
-  VAPI_PROD_ASSISTANT_ID: optionalValue,
+  VAPI_ASSISTANT_ID: optionalValue,
   VAPI_PHONE_NUMBER_ID: optionalValue,
   VAPI_SERVER_CREDENTIAL_ID: optionalValue,
   VAPI_PUBLIC_BASE_URL: optionalValue,
   VAPI_BINDINGS_FILE: optionalValue,
-  VAPI_STAGE: z.enum(["dev", "prod"]).default("dev"),
   VAPI_WEBHOOK_TOKEN: z.preprocess(
     (value) => (value === "" ? undefined : value),
     z.string().min(32).optional()

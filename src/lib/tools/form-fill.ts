@@ -17,13 +17,13 @@ export const fillFieldInputSchema = z.object({
   form_id: z
     .string()
     .uuid()
-    .describe("The database form ID returned by searchForm."),
+    .describe("The database form ID returned by searchForm.selectedForm."),
   field_id: z
     .string()
     .trim()
     .min(1)
     .max(200)
-    .describe("The stored field_key returned by searchForm for the selected form."),
+    .describe("The stored field_id returned by getFormFields for the selected form."),
   value: z
     .string()
     .max(2_000)
@@ -76,7 +76,7 @@ function normalizeFieldValue(field: AnnotatedField, rawValue: string): string {
 
 export const fillFieldTool: AgentTool<typeof fillFieldInputSchema> = {
   description:
-    "Save one caller-provided value to a database-backed form draft. The form_id and field_id must come from searchForm. Call once per field, and use the stored option value for choice fields.",
+    "Save one caller-provided value to a database-backed form draft. The form_id must come from searchForm.selectedForm and field_id from getFormFields. Call once per field, and use the stored option value for choice fields.",
   inputSchema: fillFieldInputSchema,
   execute: async ({ form_id, field_id, value }, context) => {
     if (!context.userId && !context.phoneNumber) {

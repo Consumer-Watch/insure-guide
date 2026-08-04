@@ -50,6 +50,14 @@ function parseIdentity(body: Record<string, unknown>) {
   return { userId, phoneNumber };
 }
 
+function parseFormState(body: Record<string, unknown>): string | undefined {
+  const rawState = body.state;
+  if (typeof rawState !== "string") return undefined;
+
+  const state = rawState.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(state) ? state : undefined;
+}
+
 formRoutes.post("/ingest", async (c) => {
   const requestStartedAt = Date.now();
   let formId: string | undefined;
@@ -57,9 +65,17 @@ formRoutes.post("/ingest", async (c) => {
   try {
     const body = await c.req.parseBody();
     const formName = body.form_name;
+    const state = parseFormState(body);
 
     if (typeof formName !== "string" || !formName.trim()) {
       return c.json({ error: "Missing or invalid 'form_name' parameter" }, 400);
+    }
+
+    if (!state) {
+      return c.json(
+        { error: "Missing or invalid 'state' parameter: expected a two-letter code" },
+        400
+      );
     }
 
     const pdfBytes = await readPdfFromFormData(body);
@@ -97,6 +113,7 @@ formRoutes.post("/ingest", async (c) => {
       .from("forms")
       .insert({
         form_name: formName.trim(),
+        state,
         form_fields: ingestResult.fields,
         annotation_status: "ready",
         last_updated_at: now,
@@ -119,7 +136,7 @@ formRoutes.post("/ingest", async (c) => {
         last_updated_at: new Date().toISOString(),
       })
       .eq("id", pendingForm.id)
-      .select("id, form_name, form_fields, template_pdf_path, annotation_status, last_updated_at")
+      .select("id, form_name, state, form_fields, template_pdf_path, annotation_status, last_updated_at")
       .single();
 
     if (updateError || !form) {
@@ -139,6 +156,7 @@ formRoutes.post("/ingest", async (c) => {
     return c.json({
       id: form.id,
       form_name: form.form_name,
+      state: form.state,
       form_fields: form.form_fields,
       template_pdf_path: form.template_pdf_path,
       annotation_status: form.annotation_status,

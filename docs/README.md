@@ -14,7 +14,7 @@ Documentation for the InsureGuide Hono backend.
 
 | Path | Role |
 |------|------|
-| `src/lib/tools/` | Exact Vapi-neutral registry: `rag_lookup`, `fillField`, `searchForm` |
+| `src/lib/tools/` | Exact Vapi-neutral registry: `ragLookup`, `searchForm`, `getFormFields`, `fillField` |
 | `src/lib/vapi/` | Prompt, assistant resources, schema generation, and runtime bindings |
 | `src/lib/forms/` | PDF ingest, extraction, annotation, rendering, and generic submissions |
 | `src/routes/vapi-webhook.ts` | Authenticated Vapi assistant, tool-call, and call-report events |
